@@ -1,213 +1,169 @@
 # Execution tasks
 
-All tasks are proposed, not dispatched. The owner excluded archived repositories
-as unused (message 1575870273436000428), then excluded forks and private
-repositories (message 1575872017083924632). Do not audit or modify any excluded
-repository or use it as
-coverage blockers. Requirements otherwise remain in the merged spec.md.
+Requirements are in [spec.md](spec.md). Do only what a task names. A check a
+tool cannot run is NOT RUN with the reason. If any check is FAIL, push nothing
+more and block the card with `needs_input`, so that later tasks do not start.
 
-## H1 - Approve execution (human, unconditional)
+W2, W4 and W5 change nothing: no branch, no commit, no PR. Their `EVIDENCE`
+comment says `commit: none`. They use the helper script from the default branch:
 
-Trigger: plan PR available. Owner reviews and merges it, then explicitly
-approves
-execution in the Discord thread. Evidence: merged PR SHA and owner message.
-Blocks all worker tasks. If already verified when execution begins, record and
-complete the gate; never ask for the same approval again.
+```sh
+mkdir -p /workspaces/evidence && cd /workspaces/evidence
+dir=repos/mmalyska/renovate-config/contents/.plans/renovate-v45-schema
+gh api -H 'Accept: application/vnd.github.raw' "$dir/run-evidence.sh" \
+  > run-evidence.sh
+```
 
-## T1 - Establish reproducible baseline and active-runner coverage
+## W1 - Set the global options in the shared workflow
 
-Depends on H1. Evidence-only; no production changes, commits, pushes or PRs.
-Scope: read-only public, non-fork, non-archived owner repositories and presets
-in
-mmalyska/renovate-config and mmalyska/github-workflows. Start from current main
-and the inventory snapshot; record actual source SHAs for every read. Exclude
-archived repositories, including talos-images, entirely from acceptance gates.
+- Repository: `mmalyska/github-workflows`
+- Branch: `ci/renovate-v45-globals`
+- Depends on: nothing
+- Files: `.github/workflows/run-renovate.yaml`, `README.md`
 
-Commands: paginate `gh api users/mmalyska/repos?per_page=100&type=owner`,
-inspect
-public non-fork non-archived default-branch trees and instruction files, fetch
-configuration,
-workflow and preset sources using `gh api`. Read recent official action logs
-with
-`gh run view <id> --repo mmalyska/<repo> --log` without dispatching workflows.
-Use `npm exec --yes --package=renovate@45.1.1 -- renovate-config-validator
-<file>`
-for all shared presets and consumer files, then resolve full active
-configurations
-with the real engine. Record exact Node/Renovate versions and preset provenance.
+Change:
 
-Checks: identify all six known active shared workflow callers, their refs,
-local overrides and execution-level global sources. Investigate external runner
-uncertainty relevant to consumption of the shared preset. Excluded fork
-configurations require no runner investigation or policy linking.
-Compare resolved policy and baseline dependency tuples including digest fields;
-retain baseline fixtures for T2/T4. Local> resolution must be real or explicitly
-transformed with documented provenance; unsupported equivalence is not PASS.
+1. In the step named `Renovate`, add to `env`:
 
-Done: sanitized rerunnable commands and per-check PASS/FAIL/NOT RUN evidence in
-card comments; inventory deltas, local schema candidates and missing access
-identified separately. Effective globals are not inferred from preset
-inheritance.
-If relevant coverage or baseline cannot be established, stop and invoke H2; no
-implementation until resolved. Never print credentials or resolved secret data.
+   ```yaml
+   RENOVATE_ONBOARDING: "false"
+   RENOVATE_REQUIRE_CONFIG: "optional"
+   ```
 
-## H2 - Resolve evidence or additional-scope conflict (human, conditional)
+2. In `README.md`, add one short section: these are global Renovate options,
+   they apply to every caller of `run-renovate.yaml`, they cannot be set from a
+   repository preset, and they override the configuration file.
 
-Trigger: T1/T2/T3/T4 finds unsupported proof, relevant unknown runner coverage,
-policy drift, or need for consumer/external edits. Evidence supplied by blocked
-worker must identify precise gap and affected gate. Owner chooses resolution or
-explicitly accepts qualified alternative evidence in the thread. Additional
-edits
-require named repository/files and authorization; approval of this plan is not
-it.
-Blocks only work dependent on the affected gate. Do not create an inactive
-contingency as an unconditional parent or silently waive an exercise.
+Checks:
 
-## T2 - Add explicit shared workflow globals
+- `yq '.jobs.renovate.steps[] | select(.name == "Renovate") | .env'
+  .github/workflows/run-renovate.yaml` shows both values as strings.
+- `markdownlint README.md`
+- `git diff --check`
 
-Depends on accepted T1 and any activated H2 resolution. Repository:
-mmalyska/github-workflows, base current main, branch ci/renovate-v45-globals.
-Files: .github/workflows/run-renovate.yaml, README.md and narrowly scoped tests/
-fixtures if needed. Preserve caller interface, permissions, credentials, cache,
-schedule, action SHA and engine selection. No consumer or preset edits.
+Done: branch pushed with only those two files changed.
 
-Set action environment strings RENOVATE_ONBOARDING="false" and
-RENOVATE_REQUIRE_CONFIG="optional". Document their global scope, precedence and
-the reason they cannot live only in repository presets. Read default-branch
-instructions and repository tool config before editing.
+## H1 - Merge the workflow PR (human)
 
-Commands/checks: run repository workflow lint (actionlint on the changed
-workflow),
-Markdown lint on changed docs and `git diff --check`. Using real Renovate 45.1.1
-and disposable files, exercise each global with and without repository config,
-including conflicting lower-precedence settings. Assert parsed false is boolean
-false and requireConfig remains optional; prove no onboarding/config requirement
-is introduced. Record command, version, configuration sources and outcomes, not
-merely YAML key presence. Container forwarding remains a separate T3 gate.
+Review and merge the W1 PR. Then wait until a home-ops `Renovate` run that
+started after the merge has finished, and confirm in the thread.
 
-Done: all required local gates PASS; worker commits and pushes the branch and
-posts full SHA, scoped diff and sanitized evidence in card comments; no PR
-opened
-by worker. Conductor audits the evidence and opens the workflow implementation
-PR.
-If a required tool cannot run, stop; do not replace real-tool proof with a mock.
+Depends on: W1 and its PR.
 
-## H3 - Merge workflow PR (human, unconditional)
+## W2 - Confirm the values reach the engine
 
-Trigger: T2 conductor review and local gates accepted, PR opened with actual CI
-status. Owner reviews and merges. Evidence: merged PR and merge SHA verified by
-`gh pr view`. Blocks T3 and all preset removal. No auto-merge or workflow
-dispatch.
+- Repository: `mmalyska/home-ops` (read-only run logs)
+- Depends on: H1
 
-## T3 - Verify merged workflow in the official container
+Steps:
 
-Depends on H3. Evidence-only. Read-only mmalyska/github-workflows plus active
-callers; no production changes, workflow dispatch, dependency PR creation or
-push.
-Inspect at most one latest qualifying completed official run per active shared
-caller using `gh run list` and `gh run view --log`; record actual workflow
-revision,
-action SHA and Renovate/image version. A qualifying run uses the merged T2 code.
+1. Merge time:
+   `gh pr list --repo mmalyska/github-workflows --state merged
+   --head ci/renovate-v45-globals --json number,mergedAt`
+2. Take the newest successful run created after it:
+   `gh run list --repo mmalyska/home-ops --workflow scheduled-renovate.yaml
+   --status success --limit 20 --json databaseId,createdAt,headSha`
+3. `bash run-evidence.sh mmalyska/home-ops <run id> globals`
 
-Checks: sanitized engine-level evidence confirms onboarding=false and
-requireConfig=optional actually reach the action container; distinguish
-input/env
-configuration from observed effective values. Check all active execution paths
-recorded by T1. Repository-config/no-config behavioral proof remains T2's
-fixture
-exercise; do not run a live no-config onboarding experiment.
+Checks:
 
-Done: exact run links, source versions and effective-value evidence for required
-paths; accepted T3 is mandatory before T4 removes shared globals. If no eligible
-run or observable values exist, report pending and stop at a read-only handoff.
-No indefinite polling. Owner can trigger a later bounded retry or decide H2;
-absence of a run is not a PASS and does not authorize a workflow dispatch.
+- The output has `"onboarding": false`.
+- The output has `"requireConfig": "optional"`.
 
-## T4 - Migrate shared syntax without policy drift
+Done: evidence comment with the run URL and both lines.
 
-Depends on accepted T1 and T3 and any active H2 resolution. Repository:
-mmalyska/renovate-config; base current main, branch chore/renovate-v45-schema.
-Files: shared JSON/JSON5 presets, README.md, narrowly scoped tests/ fixtures and
-real-engine regression scripts. No edits to consumers or docs dependency locks.
+## W3 - Migrate the shared presets
 
-Inspect every shared preset. Run Renovate 45.1.1 migrator/validator and review
-its proposed changes, including config:base, fileMatch, dependencyDashboardTitle
-and any matchPackagePatterns. Remove onboarding/requireConfig from default.json
-only after verifying T3 acceptance. Keep every other policy unchanged. Modern
-regex delimiters must preserve meaning; built-in preset renames need resolved
-policy equivalence, not a textual rename assumption.
+- Repository: `mmalyska/renovate-config`
+- Branch: `chore/renovate-v45-schema`
+- Depends on: W2
+- Files: `default.json`, `generic-regex-manager.json5`,
+  `devcontainer-regex-manager.json5`, `README.md`
 
-Required commands/checks, recorded against baseline and final full SHAs:
+Change exactly this. Keep comments, quoting style and everything else.
 
-- Run `npm exec --yes --package=renovate@45.1.1 -- renovate-config-validator
-  <file>` on all shared presets and validate fully resolved active consumers.
-  No obsolete shared syntax/global warnings; separate existing local warnings.
-- Compare same-engine, same-source extraction tuples (manager, file, package,
-  current value, digest) before/after, plus resolved rules, group membership,
-  schedules, labels, commit conventions, automerge and excluded paths.
-- Use real engine matching and replacement APIs on disposable fixtures; inspect
-  installed entry points rather than assuming internal signatures. Exercise
-  positive/negative paths, both generic managers and devcontainer replacements,
-  version-only updates preserving digests, explicit digest changes and unpinned
-  inputs without newDigest. Native Docker/devcontainer pinning stays unchanged;
-  generic suppression remains restricted to its existing depType/rule boundary.
-- Fully resolved home-ops extraction preserves pip-compile direct/indirect
-  ownership and no pip_requirements duplication. Compare source-derived tuples,
-  not a hard-coded count. Do not claim regeneration from extraction.
-- Run changed-file Markdown lint, repository checks and `git diff --check`.
-  Publish reproducible fixture provenance and scripts or commands in comments;
-  a file path in a worker workspace is not a handoff.
+1. `default.json`:
+   - `"config:base"` becomes `"config:recommended"`.
+   - Delete the `"onboarding"` and `"requireConfig"` lines.
+   - `"dependencyDashboardTitle": "Renovate Dashboard"` becomes
+     `"dependencyDashboard": { "title": "Renovate Dashboard" }`.
+2. `generic-regex-manager.json5`:
+   - First manager: `"fileMatch": [".+\\.ya?ml$", "Dockerfile"]` becomes
+     `"managerFilePatterns": ["/.+\\.ya?ml$/", "/Dockerfile/"]`.
+   - Second manager: `"fileMatch": [".+\\.ya?ml$"]` becomes
+     `"managerFilePatterns": ["/.+\\.ya?ml$/"]`.
+3. `devcontainer-regex-manager.json5`:
+   - `fileMatch` becomes `managerFilePatterns`.
+   - `'^\\.devcontainer\\/devcontainer\\.json$'` becomes
+     `'/^\\.devcontainer\\/devcontainer\\.json$/'`.
+4. `README.md`: add one line saying that `onboarding` and `requireConfig` are
+   set in `mmalyska/github-workflows`.
 
-Done: required local exercises PASS with semantic output audited, branch
-committed
-and pushed, full SHA and evidence in card comments. Add commits, never amend
-prior
-evidence commits. Worker opens no PR. Conductor fetches and reviews
-diff/evidence,
-reruns cheap gates and opens the shared-preset implementation PR. A missing
-local
-acceptance exercise must not be deferred into post-merge observation.
+Checks:
 
-## H4 - Merge shared preset PR (human, unconditional)
+- For every `*.json` and `*.json5` file in the repository root:
+  `npm exec --yes --package=renovate@45.4.0 -- renovate-config-validator
+  --strict --no-global <file>` exits 0.
+- `markdownlint README.md`
+- `git diff --check`
 
-Trigger: T4 accepted, conductor opens PR, local gates accepted and CI reported
-accurately. Owner reviews and merges. Evidence: merged PR SHA verified through
-GitHub. Blocks T5. Do not approve or merge this PR as the orchestrator.
+Done: branch pushed with only the listed files changed.
 
-## T5 - Observe migration and hand off outstanding lock proof
+## H2 - Merge the preset PR (human)
 
-Depends on H4. Evidence-only, read-only active shared consumers and official run
-logs. Inspect at most the latest qualifying completed run for each active shared
-execution path, recording preset source and actual engine versions. No dispatch,
-remote writes, changed schedules, package bumps or manufactured update events.
+Review and merge the W3 PR. Then wait until a home-ops run and a containers run
+that started after the merge have finished, and confirm in the thread. If W4 or
+W5 later fails, revert this PR.
 
-Checks: effective globals unchanged, targeted shared diagnostics gone, no new
-extraction/group/exclusion/digest regression. Compare only like sources/versions
-or explain drift; moving :45 tags are not same-version proof. Keep pre-existing
-consumer diagnostics separate. If a naturally eligible docs update exists,
-inspect
-actual lock regeneration command, tool versions, changed hashes and resulting
-checks. Extraction or a schedule-skipped branch is not regeneration evidence.
+Depends on: W3 and its PR.
 
-Done: bounded report with run URLs and PASS/FAIL/NOT RUN per item. If a
-qualifying
-run or docs event is absent, leave an explicit pending handoff for an
-owner-triggered
-later read-only check; never poll indefinitely. Do not mark migration
-observation
-accepted when required globals/diagnostics remain unverified. Actual docs lock
-regeneration stays separately outstanding until observed, without blocking
-accepted
-schema equivalence or silently being declared verified.
+## W4 - Compare home-ops before and after
 
-## H5 - Recovery approval (human, conditional)
+- Repository: `mmalyska/home-ops` (read-only run logs)
+- Depends on: H2
 
-Trigger: observed policy drift or failed rollout. Conductor proposes scoped
-rollback
-PRs; owner reviews and merges them. First restore shared preset compatibility
-and
-verify it, then consider removing explicit workflow globals. Preserve the
-earlier
-bounded generic digest fix. Blocks further rollout until restoration is
-verified.
-No direct branch reset, deployment or cluster mutation is authorized.
+Steps:
+
+1. Merge time:
+   `gh pr list --repo mmalyska/renovate-config --state merged
+   --head chore/renovate-v45-schema --json number,mergedAt`
+2. List successful runs:
+   `gh run list --repo mmalyska/home-ops --workflow scheduled-renovate.yaml
+   --status success --limit 40 --json databaseId,createdAt,headSha`
+3. `after` is the newest run created after the merge. `before` is the newest run
+   created before it; prefer one with the same `headSha` as `after`.
+4. `bash run-evidence.sh mmalyska/home-ops <after id> warnings`
+5. For both runs:
+   `bash run-evidence.sh mmalyska/home-ops <id> deps > before.tsv` (and
+   `after.tsv`).
+6. `cut -f1-6 before.tsv > before.deps`, the same for `after`, then
+   `diff before.deps after.deps`.
+7. If the `headSha` values differ, list the changed files:
+   `gh api repos/mmalyska/home-ops/compare/<before sha>...<after sha>
+   --jq '.files[].filename'`
+8. Count pin updates in each file:
+   `cut -f7 before.tsv | grep -cE '(^|,)(pin|pinDigest)@'`
+9. `diff before.tsv after.tsv`, for the owner to read.
+
+Checks:
+
+- `global-option warnings: 0`
+- `config validation failures: 0`
+- Every line in the step 6 diff belongs to a file listed in step 7. No diff is
+  also a PASS.
+- The pin count did not rise, or every new pin belongs to a file listed in
+  step 7.
+
+Done: evidence comment with both run URLs, the four results and at most 20 lines
+of the step 9 diff. Differences in column 7 alone are reported, not failed: new
+upstream releases change it.
+
+## W5 - Compare containers before and after
+
+- Repository: `mmalyska/containers` (read-only run logs)
+- Depends on: H2
+
+Run the W4 steps and checks with `mmalyska/containers` in place of
+`mmalyska/home-ops`.
+
+Done: the same evidence for containers.
