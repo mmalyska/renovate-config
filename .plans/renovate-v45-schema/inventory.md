@@ -1,5 +1,9 @@
 # Repository assessment
 
+> Snapshot of 2026-11-27, kept for reference. The T1 and T3 gates, the coverage
+> gate and the Renovate 45.1.1 comparisons mentioned below no longer apply;
+> [plan.md](plan.md) and [spec.md](spec.md) replace them.
+
 ## Owner scope clarification
 
 The owner excluded archived repositories because they are no longer used
